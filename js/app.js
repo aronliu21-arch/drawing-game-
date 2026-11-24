@@ -189,7 +189,7 @@ function receive(msg) {
       return;
     }
     case 'seenReset': store.set(seenKey(profile), []); return;
-    case 'you-got-it': myWord = msg.word; sfx.correct(); confetti(); return;
+    case 'you-got-it': myWord = msg.word; sfx.correct(); confetti(); try { window.KA && KA.answer({ q: 'guess the drawing', qid: 'guess:' + msg.word, given: msg.word, expected: msg.word, correct: true, topic: 'drawing guesses' }); } catch (e) {} return;
     case 'error': if (msg.code === 'full') { leave(); $('#home-msg').textContent = 'That room is full (8 players).'; } return;
     case 'hostLeft': leave(); $('#home-msg').textContent = 'The host closed the room.'; return;
     default:
