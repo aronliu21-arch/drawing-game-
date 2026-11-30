@@ -4,6 +4,7 @@ import { Board, W, H, SHAPES, strokeShape } from './canvas.js';
 import { detectMode, makeNet } from './net.js';
 import { sfx, say, unlock, isMuted, setMuted } from './audio.js';
 import qrcode from '../vendor/qrcode.mjs';
+import { saveDrawing, listDrawings, markExported, markNew, deleteDrawings, toFiles } from './gallery.js';
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); for (const k of kids) e.append(k); return e; };
@@ -79,6 +80,7 @@ function show(name) {
   screen = name;
   for (const s of document.querySelectorAll('.screen')) s.classList.toggle('active', s.id === 's-' + name);
   document.body.classList.toggle('in-game', name === 'game');
+  if (name === 'home') refreshExport();
   if (name === 'game') requestAnimationFrame(fitBoard);
 }
 
@@ -199,6 +201,12 @@ function receive(msg) {
 let deadline = 0;
 function onState(s) {
   const prev = state;
+  // The artist's device keeps each finished drawing (before the board is wiped).
+  if (prev && prev.phase === 'draw' && prev.drawerId === myId && myWord && (s.phase !== 'draw' || s.turnId !== prev.turnId)
+    && board.ops.some((o) => o.t === 's' || o.t === 'f' || o.t === 'sh')) {
+    const snap = document.createElement('canvas'); snap.width = W; snap.height = H; snap.getContext('2d').drawImage(board.cv, 0, 0);
+    saveDrawing(snap, profile.name, myWord).then(refreshExport);
+  }
   state = s;
   deadline = performance.now() + (s.left || 0);
   if (!prev || prev.turnId !== s.turnId) { board.reset(); draft = null; clearPreview(); myWord = null; if (s.phase !== 'choose' || s.drawerId !== myId) choices = null; closePalette(); }
@@ -552,23 +560,73 @@ function parentGate() {
   };
   const pickKids = () => {
     const list = store.get('dd-profiles', []);
-    body.replaceChildren(el('h2', { textContent: 'Reset word history for…' }));
-    if (!list.length) body.append(el('p', { textContent: 'No players saved on this device yet.' }));
+    const words = el('div', {}, el('h2', { textContent: 'Reset word history for…' }));
+    if (!list.length) words.append(el('p', { textContent: 'No players saved on this device yet.' }));
     list.forEach((p, i) => {
       const n = store.get(seenKey(p), []).length;
-      body.append(el('label', { className: 'chk' }, el('input', { type: 'checkbox', value: i }), `${p.name} (${n} words drawn)`));
+      words.append(el('label', { className: 'chk' }, el('input', { type: 'checkbox', value: i }), `${p.name} (${n} words drawn)`));
     });
-    body.append(el('p', { className: 'note', textContent: 'This clears the list of words already drawn, so they can come up again. Only on this device.' }),
+    words.append(el('p', { className: 'note', textContent: 'This clears the list of words already drawn, so they can come up again. Only on this device.' }));
+    const done = drawings.filter((d) => d.exported).length;
+    const pics = el('div', {}, el('h2', { textContent: `Saved drawings (${drawings.length})` }),
+      el('label', { className: 'chk' }, el('input', { type: 'checkbox', id: 'g-del' }), `Delete the ${done} already exported`),
+      el('label', { className: 'chk' }, el('input', { type: 'checkbox', id: 'g-again' }), 'Export all again next time'));
+    body.replaceChildren(el('div', { className: 'gate-cols' }, words, pics),
       el('div', { className: 'row' }, el('button', { textContent: 'Cancel', type: 'button', onclick: close }), el('button', { className: 'primary', textContent: 'Reset selected', type: 'button', onclick: () => {
-        for (const c of body.querySelectorAll('input[type=checkbox]:checked')) store.del(seenKey(list[Number(c.value)]));
+        for (const c of body.querySelectorAll('input[type=checkbox][value]:checked')) store.del(seenKey(list[Number(c.value)]));
+        const tasks = [];
+        if ($('#g-del').checked) tasks.push(deleteDrawings(drawings.filter((d) => d.exported).map((d) => d.id)));
+        else if ($('#g-again').checked) tasks.push(markNew(drawings.filter((d) => d.exported)));
+        Promise.all(tasks).then(refreshExport);
         close();
       } })));
   };
   const close = () => $('#modal').classList.add('hidden');
+  let drawings = [];
+  listDrawings().then((d) => { drawings = d; });
   ask();
   $('#modal').classList.remove('hidden');
 }
 $('#btn-reset').onclick = parentGate;
+
+// ---------------- export saved drawings ----------------
+// Files are prepared ahead, so the tap goes straight to the share sheet
+// (Safari only opens it right after a tap).
+let pending = [], pendingFiles = [];
+async function refreshExport() {
+  const all = await listDrawings();
+  pending = all.filter((d) => !d.exported);
+  pendingFiles = toFiles(pending);
+  const b = $('#btn-export');
+  b.classList.toggle('hidden', !all.length);
+  b.disabled = !pending.length;
+  b.textContent = pending.length ? `🖼 Export drawings (${pending.length} new)` : '🖼 All drawings exported ✓';
+}
+function download(f) {
+  const a = el('a', { href: URL.createObjectURL(f), download: f.name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+$('#btn-export').onclick = async () => {
+  const recs = pending, files = pendingFiles;
+  if (!files.length) return;
+  const msg = $('#home-msg'); msg.style.color = 'var(--blue)';
+  const touch = matchMedia('(pointer: coarse)').matches;
+  if (touch && navigator.canShare && navigator.canShare({ files })) {
+    try {
+      await navigator.share({ files });
+      await markExported(recs);
+      msg.textContent = `Shared ${files.length} drawing${files.length > 1 ? 's' : ''}. Pick “Save to Files” to keep the names.`;
+    } catch (e) {
+      msg.textContent = e && e.name === 'AbortError' ? 'Export cancelled. Nothing was marked as exported.' : 'Could not open the share sheet. Try again.';
+    }
+  } else {
+    for (let i = 0; i < files.length; i++) { download(files[i]); await new Promise((r) => setTimeout(r, 350)); }
+    await markExported(recs);
+    msg.textContent = `Saved ${files.length} drawing${files.length > 1 ? 's' : ''} to Downloads.`;
+  }
+  refreshExport();
+};
 
 // ---------------- home wiring ----------------
 $('#btn-create').onclick = () => { unlock(); createRoom(); };
@@ -576,6 +634,7 @@ $('#join-form').addEventListener('submit', (e) => { e.preventDefault(); unlock()
 $('#join-code').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); });
 
 renderProfile();
+refreshExport();
 const qRoom = new URLSearchParams(location.search).get('room');
 if (qRoom) { $('#join-code').value = qRoom.replace(/\D/g, '').slice(0, 4); $('#home-msg').textContent = 'Type your name, then tap Join ▶'; $('#home-msg').style.color = 'var(--blue)'; }
 detectMode().then((m) => {
@@ -587,4 +646,6 @@ detectMode().then((m) => {
 window.__test = {
   state: () => ({ screen, phase: state?.phase, isDrawer: isDrawer(), word: myWord, choices, hint: state?.hint, code: state?.code, players: state?.players, ops: board.ops.length, mode }),
   solve: () => { if (choices && isDrawer()) toRoom({ t: 'pick', i: 0 }); },
+  drawings: () => listDrawings().then((d) => d.map(({ png, ...r }) => ({ ...r, bytes: png.size }))),
+  files: () => pendingFiles.map((f) => f.name),
 };

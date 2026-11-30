@@ -46,7 +46,10 @@
       <p id="home-msg" class="msg" role="status"></p>
     </div>
 
-    <button id="btn-reset" class="link">Reset word history (grown-ups)</button>
+    <div class="home-foot">
+      <button id="btn-export" class="hidden">🖼 Export drawings</button>
+      <button id="btn-reset" class="link">Reset word history (grown-ups)</button>
+    </div>
     <p id="net-note" class="note"></p>
   </div>
 </section>
@@ -131,6 +134,8 @@
 <div id="modal" class="modal hidden"><div class="card" id="modal-body"></div></div>
 <div id="confetti" class="confetti"></div>
 
+<div id="kaVer" data-v="1.1" data-d="2026-11-29">v1.1 · 2026-11-29</div>
+<script>addEventListener('pointerdown',function(){var v=document.getElementById('kaVer');if(v)v.remove();},{once:true});</script>
 <script src="https://aronliu21-arch.github.io/kids-arcade/tracker.js" data-game="doodle-dash"></script>
 <script type="module" src="js/app.js"></script>
 </body>

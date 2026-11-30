@@ -19,6 +19,18 @@ Drawing tools: pencil, eraser, paint bucket, 3 brush sizes, 16 colors, undo and 
 
 **No repeats:** once anyone draws a word, it isn't offered again: not for the rest of the room (including **Play again**), and not in later games, because every device in the room remembers the words drawn there. When nearly all 200 words are used, the list starts over. **Reset word history (grown-ups)** on the home screen clears a device's memory behind a multiplication question.
 
+## Saved drawings and Export
+
+Every finished drawing is saved on the **artist's own device** (IndexedDB), with a small strip at the bottom: *Artist · Word · Date*. Drawings made before v1.1 were never saved.
+
+**🖼 Export drawings** on the home screen saves every drawing not exported yet as `Artist - Word - YYYY-MM-DD.png`:
+- **iPad / iPhone:** the share sheet opens. Pick **Save to Files** (not *Save Image*, which renames files to IMG_xxxx). AirDrop also keeps the names.
+- **Mac / desktop:** the files go straight to Downloads.
+
+A drawing is marked as exported only when the share or download finishes, so the next Export sends only new ones. **Reset word history (grown-ups)** can also delete exported drawings or mark all as new again.
+
+Safari can clear a website's storage after about 7 days without a visit, so export often, or play from the Home Screen icon (kept much longer).
+
 ## Two ways to play together
 
 ### A. Online link (any network, recommended)
