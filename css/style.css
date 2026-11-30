@@ -275,3 +275,5 @@ button:disabled { opacity: .45; }
   .modal .card:has(.gate-cols) { width: min(720px, 100%); }
   .gate-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 }
+.gp-row { display: flex; gap: 8px; }
+.gp-row input { flex: 1; min-width: 0; min-height: var(--tap); border: 3px solid #cfe3f5; border-radius: 12px; padding: 0 10px; font-size: 1.1rem; }

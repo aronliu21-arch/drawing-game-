@@ -31,6 +31,15 @@ A drawing is marked as exported only when the share or download finishes, so the
 
 Safari can clear a website's storage after about 7 days without a visit, so export often, or play from the Home Screen icon (kept much longer).
 
+## Auto-upload to Google Photos (v1.2)
+
+When a grown-up has set it up on the **host's device**, every finished drawing from every player goes to the **Doodle Dash** album in the owner's Google Photos as soon as its round ends. The file is named `Artist - Word - YYYY-MM-DD.png`, and the description holds the same text. Guests need nothing.
+
+- Google Photos refuses uploads straight from a web page, so drawings go through a small Google Apps Script relay in the owner's account (`server/photos-relay.gs`, deployed as a web app). The relay creates the album and adds each drawing.
+- Set up a host device: **Grown-ups: settings & reset** → math question → **Google Photos upload** → type the upload code → **Check**. The code is kept only on that device, never in this repo.
+- If the internet drops, drawings wait on the host and upload on the next round or the next time the home screen opens.
+- Google's API can't share albums. Turn on sharing once in the Google Photos app.
+
 ## Two ways to play together
 
 ### A. Online link (any network, recommended)

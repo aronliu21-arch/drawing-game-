@@ -3,21 +3,25 @@
 //   {id, artist, title, date:'YYYY-MM-DD', ts, png:Blob, exported:bool}
 import { W, H } from './canvas.js';
 
-const DB = 'doodle-dash', OS = 'drawings';
+const DB = 'doodle-dash', OS = 'drawings', UP = 'uploads';
 let dbp = null;
 function db() {
   if (!dbp) dbp = new Promise((res, rej) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(OS, { keyPath: 'id' });
+    const r = indexedDB.open(DB, 2);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains(OS)) d.createObjectStore(OS, { keyPath: 'id' });
+      if (!d.objectStoreNames.contains(UP)) d.createObjectStore(UP, { keyPath: 'id' });
+    };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });
   return dbp;
 }
-async function tx(mode, fn) {
+async function tx(mode, fn, store = OS) {
   const d = await db();
   return new Promise((res, rej) => {
-    const t = d.transaction(OS, mode), s = t.objectStore(OS);
+    const t = d.transaction(store, mode), s = t.objectStore(store);
     const out = fn(s);
     t.oncomplete = () => res(out && 'result' in out ? out.result : undefined);
     t.onerror = () => rej(t.error);
@@ -76,3 +80,19 @@ export function toFiles(recs) {
     return new File([r.png], n, { type: 'image/png', lastModified: r.ts });
   });
 }
+
+// ---- Google Photos upload queue (host device only) ----
+// Each finished drawing waits here until the relay confirms it is in the album.
+export async function queueUpload(boardCanvas, artist, title) {
+  try {
+    const date = today();
+    const png = await renderPng(boardCanvas, artist, title, date);
+    if (!png) return;
+    const rec = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), artist, title, date, ts: Date.now(), png };
+    await tx('readwrite', (s) => s.put(rec), UP);
+  } catch (e) { /* storage unavailable */ }
+}
+export async function listUploads() {
+  try { const all = await tx('readonly', (s) => s.getAll(), UP); return (all || []).sort((a, b) => a.ts - b.ts); } catch (e) { return []; }
+}
+export async function dropUpload(id) { try { await tx('readwrite', (s) => s.delete(id), UP); } catch (e) { /* ignore */ } }

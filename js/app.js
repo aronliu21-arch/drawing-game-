@@ -4,7 +4,8 @@ import { Board, W, H, SHAPES, strokeShape } from './canvas.js';
 import { detectMode, makeNet } from './net.js';
 import { sfx, say, unlock, isMuted, setMuted } from './audio.js';
 import qrcode from '../vendor/qrcode.mjs';
-import { saveDrawing, listDrawings, markExported, markNew, deleteDrawings, toFiles } from './gallery.js';
+import { saveDrawing, listDrawings, markExported, markNew, deleteDrawings, toFiles, queueUpload } from './gallery.js';
+import * as photos from './photos.js';
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); for (const k of kids) e.append(k); return e; };
@@ -80,7 +81,7 @@ function show(name) {
   screen = name;
   for (const s of document.querySelectorAll('.screen')) s.classList.toggle('active', s.id === 's-' + name);
   document.body.classList.toggle('in-game', name === 'game');
-  if (name === 'home') refreshExport();
+  if (name === 'home') { refreshExport(); uploadNow(); }
   if (name === 'game') requestAnimationFrame(fitBoard);
 }
 
@@ -206,6 +207,13 @@ function onState(s) {
     && board.ops.some((o) => o.t === 's' || o.t === 'f' || o.t === 'sh')) {
     const snap = document.createElement('canvas'); snap.width = W; snap.height = H; snap.getContext('2d').drawImage(board.cv, 0, 0);
     saveDrawing(snap, profile.name, myWord).then(refreshExport);
+  }
+  // The host sends every finished drawing to Google Photos (when a grown-up set it up here).
+  if (room && photos.enabled() && prev && prev.phase === 'draw' && s.phase === 'reveal' && s.lastWord
+    && board.ops.some((o) => o.t === 's' || o.t === 'f' || o.t === 'sh')) {
+    const artist = prev.players.find((p) => p.id === prev.drawerId)?.name || 'Someone';
+    const snap = document.createElement('canvas'); snap.width = W; snap.height = H; snap.getContext('2d').drawImage(board.cv, 0, 0);
+    queueUpload(snap, artist, s.lastWord).then(uploadNow);
   }
   state = s;
   deadline = performance.now() + (s.left || 0);
@@ -570,7 +578,19 @@ function parentGate() {
     const done = drawings.filter((d) => d.exported).length;
     const pics = el('div', {}, el('h2', { textContent: `Saved drawings (${drawings.length})` }),
       el('label', { className: 'chk' }, el('input', { type: 'checkbox', id: 'g-del' }), `Delete the ${done} already exported`),
-      el('label', { className: 'chk' }, el('input', { type: 'checkbox', id: 'g-again' }), 'Export all again next time'));
+      el('label', { className: 'chk' }, el('input', { type: 'checkbox', id: 'g-again' }), 'Export all again next time'),
+      el('h2', { textContent: 'Google Photos upload' }),
+      el('div', { className: 'gp-row' },
+        el('input', { id: 'gp-code', type: 'text', placeholder: 'Upload code', value: photos.getCode(), autocomplete: 'off', autocapitalize: 'off', spellcheck: false }),
+        el('button', { type: 'button', textContent: 'Check', onclick: async () => {
+          const c = $('#gp-code').value.trim(), m = $('#gp-msg');
+          if (!c) { photos.setCode(''); m.textContent = 'Upload is off on this device.'; return; }
+          m.textContent = 'Checking…';
+          const r = await photos.testCode(c);
+          if (r === 'ok') { photos.setCode(c); m.textContent = 'On ✓ When this device hosts, every drawing goes to Google Photos.'; uploadNow(); }
+          else m.textContent = r === 'wrong' ? 'That code is wrong.' : 'Could not reach Google. Try again online.';
+        } })),
+      el('p', { className: 'note', id: 'gp-msg', textContent: photos.enabled() ? `On ✓${waitingN ? ` · ${waitingN} waiting to upload` : ''}` : 'Off. Type the code on the device that hosts games.' }));
     body.replaceChildren(el('div', { className: 'gate-cols' }, words, pics),
       el('div', { className: 'row' }, el('button', { textContent: 'Cancel', type: 'button', onclick: close }), el('button', { className: 'primary', textContent: 'Reset selected', type: 'button', onclick: () => {
         for (const c of body.querySelectorAll('input[type=checkbox][value]:checked')) store.del(seenKey(list[Number(c.value)]));
@@ -582,12 +602,18 @@ function parentGate() {
       } })));
   };
   const close = () => $('#modal').classList.add('hidden');
-  let drawings = [];
+  let drawings = [], waitingN = 0;
   listDrawings().then((d) => { drawings = d; });
+  photos.waiting().then((n) => { waitingN = n; });
   ask();
   $('#modal').classList.remove('hidden');
 }
 $('#btn-reset').onclick = parentGate;
+
+// ---------------- Google Photos auto-upload (host) ----------------
+function uploadNow() {
+  return photos.flush((rec) => { if (screen === 'game' || screen === 'over') addChat({ kind: 'system', text: `☁️ ${rec.artist}'s ${rec.title} is in Google Photos` }); });
+}
 
 // ---------------- export saved drawings ----------------
 // Files are prepared ahead, so the tap goes straight to the share sheet
@@ -635,6 +661,7 @@ $('#join-code').addEventListener('input', (e) => { e.target.value = e.target.val
 
 renderProfile();
 refreshExport();
+uploadNow();
 const qRoom = new URLSearchParams(location.search).get('room');
 if (qRoom) { $('#join-code').value = qRoom.replace(/\D/g, '').slice(0, 4); $('#home-msg').textContent = 'Type your name, then tap Join ▶'; $('#home-msg').style.color = 'var(--blue)'; }
 detectMode().then((m) => {
